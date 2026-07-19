@@ -1,0 +1,942 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Project Engineer Agent — Turn scope documents into execution plans</title>
+<meta name="description" content="An AI agent that reads industrial project scope documents and returns discipline-wise task breakdowns, execution risks, client questions, and a phased timeline. FastAPI + LangChain + GPT-4." />
+
+<meta property="og:title" content="AI Project Engineer Agent" />
+<meta property="og:description" content="Upload a scope document. Get a discipline-wise task breakdown, execution risks, open questions, and a phased timeline." />
+<meta property="og:type" content="website" />
+<meta property="og:image" content="/assets/op1.png" />
+<meta name="twitter:card" content="summary_large_image" />
+
+<link rel="icon" href="/assets/logo.jpeg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+<style>
+  :root {
+    --bg: #08080c;
+    --bg-raised: #101018;
+    --bg-card: #14141d;
+    --border: #24242f;
+    --border-bright: #33334a;
+    --text: #f2f2f7;
+    --text-dim: #a3a3b4;
+    --text-faint: #6f6f82;
+    --accent: #a855f7;
+    --accent-soft: #c084fc;
+    --accent-deep: #7c3aed;
+    --radius: 14px;
+    --maxw: 1120px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  a { color: inherit; text-decoration: none; }
+
+  .wrap {
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  code, .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  /* ---------- nav ---------- */
+
+  header.nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(8, 8, 12, 0.72);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.25s ease;
+  }
+  header.nav.scrolled { border-bottom-color: var(--border); }
+
+  .nav-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    height: 66px;
+  }
+
+  .brand { display: flex; align-items: center; gap: 11px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand img { width: 30px; height: 30px; border-radius: 8px; object-fit: cover; }
+
+  .nav-links { display: flex; align-items: center; gap: 30px; }
+  .nav-links a {
+    font-size: 14.5px;
+    color: var(--text-dim);
+    transition: color 0.18s ease;
+  }
+  .nav-links a:hover { color: var(--text); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 11px 20px;
+    border-radius: 10px;
+    font-size: 14.5px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    transition: transform 0.15s ease, background 0.18s ease, border-color 0.18s ease;
+    white-space: nowrap;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent-deep), var(--accent));
+    color: #fff;
+    box-shadow: 0 6px 24px -8px rgba(168, 85, 247, 0.6);
+  }
+  .btn-primary:hover { background: linear-gradient(135deg, #8b46ee, #b366f9); }
+  .btn-ghost {
+    background: var(--bg-card);
+    border-color: var(--border);
+    color: var(--text);
+  }
+  .btn-ghost:hover { border-color: var(--border-bright); background: #1a1a26; }
+  .btn svg { width: 17px; height: 17px; flex: none; }
+
+  /* ---------- hero ---------- */
+
+  .hero {
+    position: relative;
+    padding: 96px 0 88px;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: '';
+    position: absolute;
+    top: -340px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 900px;
+    height: 620px;
+    background: radial-gradient(ellipse at center, rgba(124, 58, 237, 0.28), transparent 68%);
+    pointer-events: none;
+  }
+  .hero::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 62px 62px;
+    opacity: 0.35;
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 75%);
+    -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 75%);
+    pointer-events: none;
+  }
+  .hero .wrap { position: relative; z-index: 1; }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 14px 6px 10px;
+    border: 1px solid var(--border-bright);
+    background: rgba(168, 85, 247, 0.07);
+    border-radius: 999px;
+    font-size: 13px;
+    color: var(--accent-soft);
+    font-weight: 500;
+    margin-bottom: 26px;
+  }
+  .eyebrow .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+  }
+
+  h1 {
+    margin: 0 0 22px;
+    font-size: clamp(2.4rem, 6vw, 4.05rem);
+    line-height: 1.05;
+    letter-spacing: -0.035em;
+    font-weight: 800;
+    max-width: 15ch;
+  }
+  h1 .grad {
+    background: linear-gradient(120deg, var(--accent-soft), #6ea8fe);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .lede {
+    margin: 0 0 36px;
+    font-size: clamp(1.02rem, 2vw, 1.19rem);
+    color: var(--text-dim);
+    max-width: 60ch;
+  }
+
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 13px; margin-bottom: 56px; }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    max-width: 760px;
+  }
+  .stat { background: var(--bg-raised); padding: 20px 22px; }
+  .stat .k {
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--accent-soft);
+  }
+  .stat .v { font-size: 13px; color: var(--text-faint); margin-top: 2px; }
+
+  /* ---------- sections ---------- */
+
+  section { padding: 88px 0; }
+  section.alt { background: linear-gradient(180deg, transparent, rgba(20, 20, 29, 0.55), transparent); }
+
+  .sec-head { max-width: 62ch; margin-bottom: 52px; }
+  .sec-tag {
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 14px;
+  }
+  h2 {
+    margin: 0 0 16px;
+    font-size: clamp(1.75rem, 3.6vw, 2.5rem);
+    line-height: 1.15;
+    letter-spacing: -0.028em;
+    font-weight: 700;
+  }
+  .sec-head p { margin: 0; color: var(--text-dim); font-size: 1.04rem; }
+
+  /* ---------- problem / solution ---------- */
+
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  .panel {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 30px;
+    background: var(--bg-raised);
+  }
+  .panel.solution {
+    border-color: rgba(168, 85, 247, 0.35);
+    background: linear-gradient(160deg, rgba(124, 58, 237, 0.1), var(--bg-raised) 55%);
+  }
+  .panel h3 {
+    margin: 0 0 18px;
+    font-size: 1.08rem;
+    font-weight: 650;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .panel ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 13px; }
+  .panel li {
+    display: flex;
+    gap: 12px;
+    font-size: 15px;
+    color: var(--text-dim);
+    line-height: 1.55;
+  }
+  .panel li .mark { flex: none; margin-top: 1px; font-size: 13px; }
+  .panel.problem li .mark { color: #f87171; }
+  .panel.solution li .mark { color: var(--accent-soft); }
+
+  /* ---------- features ---------- */
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    background: var(--bg-card);
+    transition: border-color 0.2s ease, transform 0.2s ease;
+  }
+  .card:hover { border-color: var(--border-bright); transform: translateY(-3px); }
+  .card .icon {
+    width: 42px; height: 42px;
+    display: grid; place-items: center;
+    border-radius: 11px;
+    background: rgba(168, 85, 247, 0.12);
+    border: 1px solid rgba(168, 85, 247, 0.25);
+    margin-bottom: 18px;
+  }
+  .card .icon svg { width: 20px; height: 20px; stroke: var(--accent-soft); }
+  .card h3 { margin: 0 0 9px; font-size: 1.04rem; font-weight: 650; letter-spacing: -0.01em; }
+  .card p { margin: 0; font-size: 14.5px; color: var(--text-dim); line-height: 1.6; }
+
+  /* ---------- workflow ---------- */
+
+  .flow { display: grid; gap: 0; }
+  .step {
+    display: grid;
+    grid-template-columns: 58px 1fr;
+    gap: 22px;
+    padding-bottom: 34px;
+    position: relative;
+  }
+  .step:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 28px;
+    top: 52px;
+    bottom: 6px;
+    width: 1px;
+    background: linear-gradient(180deg, var(--border-bright), var(--border));
+  }
+  .step .num {
+    width: 56px; height: 56px;
+    border-radius: 14px;
+    display: grid; place-items: center;
+    font-weight: 700;
+    font-size: 1.02rem;
+    background: var(--bg-card);
+    border: 1px solid var(--border-bright);
+    color: var(--accent-soft);
+    position: relative;
+    z-index: 1;
+  }
+  .step-body { padding-top: 7px; }
+  .step-body h3 {
+    margin: 0 0 7px;
+    font-size: 1.06rem;
+    font-weight: 650;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    flex-wrap: wrap;
+  }
+  .step-body p { margin: 0 0 12px; color: var(--text-dim); font-size: 14.8px; max-width: 66ch; }
+  .pill {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: rgba(168, 85, 247, 0.1);
+    border: 1px solid rgba(168, 85, 247, 0.24);
+    color: var(--accent-soft);
+    font-weight: 500;
+  }
+
+  .figure {
+    margin: 46px 0 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: #fff;
+  }
+  .figure img { display: block; width: 100%; height: auto; }
+  .figure figcaption {
+    background: var(--bg-raised);
+    border-top: 1px solid var(--border);
+    padding: 13px 20px;
+    font-size: 13px;
+    color: var(--text-faint);
+  }
+
+  /* ---------- output schema ---------- */
+
+  .schema {
+    margin-top: 22px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: #0b0b11;
+    overflow: hidden;
+  }
+  .schema-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-raised);
+  }
+  .schema-bar .d { width: 10px; height: 10px; border-radius: 50%; background: var(--border-bright); }
+  .schema-bar span { margin-left: 6px; font-size: 12.5px; color: var(--text-faint); }
+  .schema pre {
+    margin: 0;
+    padding: 20px;
+    overflow-x: auto;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.75;
+    color: #cfcfe0;
+  }
+  .schema .key { color: var(--accent-soft); }
+  .schema .str { color: #7dd3a0; }
+  .schema .cm { color: var(--text-faint); font-style: italic; }
+
+  /* ---------- screenshots ---------- */
+
+  .shots { display: grid; gap: 22px; }
+  .shot {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--bg-raised);
+  }
+  .shot img { display: block; width: 100%; height: auto; }
+  .shot .cap {
+    padding: 13px 20px;
+    border-top: 1px solid var(--border);
+    font-size: 13px;
+    color: var(--text-faint);
+  }
+
+  /* ---------- tech stack ---------- */
+
+  .stack { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .stack-col {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-card);
+    padding: 26px;
+  }
+  .stack-col h3 {
+    margin: 0 0 18px;
+    font-size: 12.5px;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    font-weight: 600;
+  }
+  .stack-col ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 11px; }
+  .stack-col li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    font-size: 14.5px;
+    padding-bottom: 11px;
+    border-bottom: 1px solid var(--border);
+  }
+  .stack-col li:last-child { border-bottom: none; padding-bottom: 0; }
+  .stack-col li .role { color: var(--text-faint); font-size: 12.5px; text-align: right; }
+
+  /* ---------- cta ---------- */
+
+  .cta {
+    border: 1px solid rgba(168, 85, 247, 0.3);
+    border-radius: 20px;
+    padding: 56px 44px;
+    text-align: center;
+    background:
+      radial-gradient(ellipse 70% 100% at 50% 0%, rgba(124, 58, 237, 0.2), transparent 70%),
+      var(--bg-raised);
+  }
+  .cta h2 { margin-bottom: 12px; }
+  .cta p { color: var(--text-dim); margin: 0 auto 30px; max-width: 52ch; }
+  .cta-actions { display: flex; flex-wrap: wrap; gap: 13px; justify-content: center; }
+
+  /* ---------- footer ---------- */
+
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 52px 0 40px;
+    margin-top: 40px;
+  }
+  .foot-grid {
+    display: grid;
+    grid-template-columns: 1.6fr 1fr 1fr;
+    gap: 40px;
+    margin-bottom: 40px;
+  }
+  .foot-brand p {
+    margin: 14px 0 0;
+    color: var(--text-faint);
+    font-size: 14px;
+    max-width: 40ch;
+  }
+  .foot-col h4 {
+    margin: 0 0 15px;
+    font-size: 12.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    font-weight: 600;
+  }
+  .foot-col ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 11px; }
+  .foot-col a {
+    font-size: 14.5px;
+    color: var(--text-dim);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: color 0.18s ease;
+  }
+  .foot-col a:hover { color: var(--accent-soft); }
+  .foot-col a svg { width: 15px; height: 15px; flex: none; }
+
+  .foot-bottom {
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: space-between;
+    font-size: 13.5px;
+    color: var(--text-faint);
+  }
+
+  /* ---------- reveal ---------- */
+
+  .reveal {
+    opacity: 0;
+    transform: translateY(18px);
+    transition: opacity 0.6s ease, transform 0.6s ease;
+  }
+  .reveal.in { opacity: 1; transform: none; }
+
+  /* ---------- responsive ---------- */
+
+  @media (max-width: 900px) {
+    .grid-3, .stack, .split { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .foot-grid { grid-template-columns: 1fr 1fr; }
+    .foot-brand { grid-column: 1 / -1; }
+    section { padding: 68px 0; }
+    .hero { padding: 68px 0 60px; }
+  }
+
+  @media (max-width: 620px) {
+    .nav-links { display: none; }
+    .cta { padding: 40px 24px; }
+    .hero-actions .btn, .cta-actions .btn { flex: 1 1 100%; }
+    .step { grid-template-columns: 44px 1fr; gap: 16px; }
+    .step .num { width: 44px; height: 44px; border-radius: 12px; font-size: 0.94rem; }
+    .step:not(:last-child)::before { left: 22px; top: 50px; }
+    .panel, .card, .stack-col { padding: 22px; }
+  }
+
+  /* without JS the observer never runs — keep everything visible */
+  .no-js .reveal { opacity: 1; transform: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .reveal { opacity: 1; transform: none; transition: none; }
+    .card:hover { transform: none; }
+  }
+</style>
+</head>
+<body>
+<noscript><style>.reveal { opacity: 1 !important; transform: none !important; }</style></noscript>
+
+<header class="nav" id="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top">
+      <img src="/assets/logo.jpeg" alt="" />
+      AI Project Engineer
+    </a>
+    <nav class="nav-links">
+      <a href="#what">Overview</a>
+      <a href="#features">Features</a>
+      <a href="#workflow">Workflow</a>
+      <a href="#stack">Tech Stack</a>
+    </nav>
+    <a class="btn btn-ghost" href="https://github.com/Parzivalart3mis/ai-project-manager" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.37.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58v-2.23c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.34-5.47-5.96 0-1.32.47-2.39 1.24-3.23-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.17.77.84 1.24 1.91 1.24 3.23 0 4.63-2.81 5.65-5.49 5.95.43.37.82 1.1.82 2.22v3.29c0 .32.21.7.83.58A12.01 12.01 0 0 0 24 12.5C24 5.87 18.63.5 12 .5Z"/></svg>
+      GitHub
+    </a>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="wrap">
+      <div class="eyebrow"><span class="dot"></span> AI agent for industrial &amp; automation projects</div>
+
+      <h1>Your junior project engineer, <span class="grad">on every document.</span></h1>
+
+      <p class="lede">
+        Upload a scope of work or technical specification. The agent reads it end to end and returns a
+        discipline-wise task breakdown, the top execution risks, the questions you should be asking the
+        client, and a phased delivery timeline — in seconds instead of hours.
+      </p>
+
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/Parzivalart3mis/ai-project-manager" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.37.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58v-2.23c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.34-5.47-5.96 0-1.32.47-2.39 1.24-3.23-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.17.77.84 1.24 1.91 1.24 3.23 0 4.63-2.81 5.65-5.49 5.95.43.37.82 1.1.82 2.22v3.29c0 .32.21.7.83.58A12.01 12.01 0 0 0 24 12.5C24 5.87 18.63.5 12 .5Z"/></svg>
+          View on GitHub
+        </a>
+        <a class="btn btn-ghost" href="#workflow">See how it works</a>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="k">5</div><div class="v">Engineering disciplines</div></div>
+        <div class="stat"><div class="k">4</div><div class="v">Structured outputs</div></div>
+        <div class="stat"><div class="k">PDF</div><div class="v">Native document input</div></div>
+        <div class="stat"><div class="k">JSON</div><div class="v">Schema-validated result</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- WHAT IT DOES -->
+  <section id="what" class="alt">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="sec-tag">What it does</div>
+        <h2>Engineering documents in. Execution plans out.</h2>
+        <p>
+          Heavy-engineering projects arrive as a pile of specifications, scopes of work, P&amp;IDs and change
+          requests. Turning that into a plan is slow, manual, and easy to get wrong. This agent does the first
+          pass for you.
+        </p>
+      </div>
+
+      <div class="split reveal">
+        <div class="panel problem">
+          <h3>Today, by hand</h3>
+          <ul>
+            <li><span class="mark">✕</span><span>Engineers spend hours reading specs to extract tasks and dependencies.</span></li>
+            <li><span class="mark">✕</span><span>Risks surface late — often after mobilisation, when they cost the most.</span></li>
+            <li><span class="mark">✕</span><span>Ambiguities in the scope go unnoticed until the client is already waiting.</span></li>
+            <li><span class="mark">✕</span><span>New hires and interns take weeks to build a mental model of a project.</span></li>
+          </ul>
+        </div>
+        <div class="panel solution">
+          <h3>With the agent</h3>
+          <ul>
+            <li><span class="mark">✓</span><span>A discipline-wise task breakdown ready for resource allocation.</span></li>
+            <li><span class="mark">✓</span><span>Top execution risks flagged before work starts, not after mobilisation.</span></li>
+            <li><span class="mark">✓</span><span>A generated list of open questions to send back to the client.</span></li>
+            <li><span class="mark">✓</span><span>A phased timeline that gives anyone the shape of the project in one look.</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURES -->
+  <section id="features">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="sec-tag">Key features</div>
+        <h2>Built around how project teams actually work</h2>
+        <p>Every output maps to a decision someone has to make in the first week of a project.</p>
+      </div>
+
+      <div class="grid-3 reveal">
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0H5a2 2 0 0 1-2-2V9m6 12h10a2 2 0 0 0 2-2V9M3 9h18"/></svg></div>
+          <h3>Discipline-wise breakdown</h3>
+          <p>Tasks are sorted into Mechanical, Electrical, Automation/PLC, Civil/Structural and Safety — so each lead sees only their own scope.</p>
+        </div>
+
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg></div>
+          <h3>Execution risk detection</h3>
+          <p>The agent surfaces the top execution risks it can infer from the scope as a ranked list, so they can be reviewed before mobilisation rather than after.</p>
+        </div>
+
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z"/></svg></div>
+          <h3>Missing-information questions</h3>
+          <p>Gaps and ambiguities in the document become a concrete list of questions to send back to the client before kickoff.</p>
+        </div>
+
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M7 14h5m-5 4h8"/></svg></div>
+          <h3>Phased delivery timeline</h3>
+          <p>The model returns project phases with estimated durations — design, procurement, construction, commissioning — giving the delivery sequence at a glance.</p>
+        </div>
+
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 13h6m-6 4h6"/></svg></div>
+          <h3>Native PDF ingestion</h3>
+          <p>Upload a PDF or plain-text spec directly. Text is extracted page by page and chunked with overlap so context survives the split.</p>
+        </div>
+
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></div>
+          <h3>Schema-validated JSON</h3>
+          <p>Responses are parsed, repaired if the model wanders off-format, and validated against a Pydantic schema before they reach the UI.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- WORKFLOW -->
+  <section id="workflow" class="alt">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="sec-tag">How the AI workflow works</div>
+        <h2>From upload to structured plan in five steps</h2>
+        <p>A single request path — no queues, no orchestration layer to reason about. Here's exactly what happens after you hit <em>Analyze</em>.</p>
+      </div>
+
+      <div class="flow reveal">
+        <div class="step">
+          <div class="num">01</div>
+          <div class="step-body">
+            <h3>Upload <span class="pill">React + Vite</span></h3>
+            <p>The browser posts your PDF or text file as multipart form data to the FastAPI backend. No document is persisted — it lives only for the duration of the request.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="num">02</div>
+          <div class="step-body">
+            <h3>Extract &amp; chunk <span class="pill">pypdf</span></h3>
+            <p>Text is pulled page by page, then split into ~800-word chunks with a 100-word overlap. The overlap keeps sentences and clauses that straddle a boundary intact.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="num">03</div>
+          <div class="step-body">
+            <h3>Assemble the prompt <span class="pill">LangChain</span></h3>
+            <p>A system message casts the model as an expert project engineer in industrial automation and pins the exact JSON shape it must return. The leading chunks are joined into a single human message, bounding token cost per analysis.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="num">04</div>
+          <div class="step-body">
+            <h3>Reason &amp; generate <span class="pill">GPT-4</span></h3>
+            <p>The model runs at a low temperature — this is an extraction and planning task, not a creative one — and emits the breakdown, risks, questions and timeline in one pass.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="num">05</div>
+          <div class="step-body">
+            <h3>Parse, validate, render <span class="pill">Pydantic</span> <span class="pill">React</span></h3>
+            <p>The response is parsed as JSON, with a regex fallback that recovers the JSON block if the model adds commentary. Timeline entries are normalised into <code>phase (duration)</code> strings, validated against the response schema, and rendered as discipline cards and lists in the UI.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="schema reveal">
+        <div class="schema-bar">
+          <span class="d"></span><span class="d"></span><span class="d"></span>
+          <span>POST /analyze → 200 OK</span>
+        </div>
+<pre><span class="cm">// AnalysisResponse — validated by Pydantic before it leaves the API</span>
+{
+  <span class="key">"breakdown"</span>: {
+    <span class="key">"MECHANICAL"</span>:       [<span class="str">"Installation of sensors and CCTV for data collection"</span>],
+    <span class="key">"ELECTRICAL"</span>:       [<span class="str">"Setup and maintenance of power supply for sensors"</span>],
+    <span class="key">"AUTOMATION/PLC"</span>:   [<span class="str">"Integration of sensor feeds into the AI system"</span>],
+    <span class="key">"CIVIL/STRUCTURAL"</span>: [<span class="str">"Placement of CCTV and sensors in strategic locations"</span>],
+    <span class="key">"SAFETY"</span>:           [<span class="str">"Compliance review against site safety standards"</span>]
+  },
+  <span class="key">"risks"</span>:     [<span class="str">"Integration delays across disciplines"</span>, <span class="str">"..."</span>],
+  <span class="key">"questions"</span>: [<span class="str">"Which PLC platform is standardised on site?"</span>, <span class="str">"..."</span>],
+  <span class="key">"timeline"</span>:  [<span class="str">"Design (2 weeks)"</span>, <span class="str">"Procurement (4 weeks)"</span>, <span class="str">"..."</span>]
+}</pre>
+      </div>
+
+      <figure class="figure reveal">
+        <img src="/assets/flow.png" alt="Architecture diagram: the React upload form calls the /analyze API, which routes through FastAPI to LangChain and OpenAI GPT-4 for document processing, returning results to the result view." loading="lazy" />
+        <figcaption>End-to-end architecture — frontend, API boundary, and the backend processing chain.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- SCREENSHOTS -->
+  <section id="screens">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="sec-tag">The interface</div>
+        <h2>What you get back</h2>
+        <p>A single upload produces every view below — no configuration, no per-project setup.</p>
+      </div>
+
+      <div class="shots reveal">
+        <figure class="shot">
+          <img src="/assets/op1.png" alt="The upload screen with a selected PDF, followed by the discipline-wise task breakdown rendered as cards per engineering discipline." loading="lazy" />
+          <figcaption class="cap">Upload a scope document and receive the discipline-wise task breakdown.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="/assets/op2.png" alt="Continued output showing the safety discipline tasks, the ranked list of top execution risks, and the generated client questions." loading="lazy" />
+          <figcaption class="cap">Ranked execution risks and the questions to raise with the client.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="/assets/op3.png" alt="The high-level phased timeline with estimated durations, and a collapsible panel containing the raw model output." loading="lazy" />
+          <figcaption class="cap">The phased timeline with estimated durations — plus the raw model output, kept one click away for verification.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- TECH STACK -->
+  <section id="stack" class="alt">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="sec-tag">Tech stack</div>
+        <h2>Deliberately small surface area</h2>
+        <p>Every dependency earns its place. Nothing here exists to pad the diagram.</p>
+      </div>
+
+      <div class="stack reveal">
+        <div class="stack-col">
+          <h3>Frontend</h3>
+          <ul>
+            <li><span>React 18</span><span class="role">UI</span></li>
+            <li><span>Vite 5</span><span class="role">Build &amp; dev server</span></li>
+            <li><span>Tailwind CSS</span><span class="role">Styling</span></li>
+            <li><span>Chart.js</span><span class="role">Risk charting</span></li>
+            <li><span>Axios</span><span class="role">HTTP client</span></li>
+          </ul>
+        </div>
+
+        <div class="stack-col">
+          <h3>Backend</h3>
+          <ul>
+            <li><span>FastAPI</span><span class="role">API layer</span></li>
+            <li><span>LangChain</span><span class="role">AI orchestration</span></li>
+            <li><span>OpenAI GPT-4</span><span class="role">Reasoning</span></li>
+            <li><span>Pydantic</span><span class="role">Response schema</span></li>
+            <li><span>pypdf</span><span class="role">PDF parsing</span></li>
+          </ul>
+        </div>
+
+        <div class="stack-col">
+          <h3>Platform</h3>
+          <ul>
+            <li><span>Uvicorn</span><span class="role">ASGI server</span></li>
+            <li><span>python-dotenv</span><span class="role">Configuration</span></li>
+            <li><span>FAISS</span><span class="role">Vector store (planned)</span></li>
+            <li><span>Vercel</span><span class="role">Landing page hosting</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CTA -->
+  <section>
+    <div class="wrap">
+      <div class="cta reveal">
+        <h2>Read the code</h2>
+        <p>Full source for the FastAPI backend, the React frontend, and setup instructions for running it locally with your own OpenAI key.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="https://github.com/Parzivalart3mis/ai-project-manager" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.37.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58v-2.23c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.34-5.47-5.96 0-1.32.47-2.39 1.24-3.23-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.17.77.84 1.24 1.91 1.24 3.23 0 4.63-2.81 5.65-5.49 5.95.43.37.82 1.1.82 2.22v3.29c0 .32.21.7.83.58A12.01 12.01 0 0 0 24 12.5C24 5.87 18.63.5 12 .5Z"/></svg>
+            Parzivalart3mis/ai-project-manager
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/Parzivalart3mis/ai-project-manager#readme" target="_blank" rel="noopener">Read the docs</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <div class="brand"><img src="/assets/logo.jpeg" alt="" /> AI Project Engineer</div>
+        <p>An AI agent that turns industrial project documents into task breakdowns, risks, open questions and delivery timelines.</p>
+      </div>
+
+      <div class="foot-col">
+        <h4>Project</h4>
+        <ul>
+          <li><a href="#what">Overview</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#workflow">Workflow</a></li>
+          <li><a href="#stack">Tech stack</a></li>
+        </ul>
+      </div>
+
+      <div class="foot-col">
+        <h4>Connect</h4>
+        <ul>
+          <li>
+            <a href="https://github.com/Parzivalart3mis" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.37.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58v-2.23c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.34-5.47-5.96 0-1.32.47-2.39 1.24-3.23-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.17.77.84 1.24 1.91 1.24 3.23 0 4.63-2.81 5.65-5.49 5.95.43.37.82 1.1.82 2.22v3.29c0 .32.21.7.83.58A12.01 12.01 0 0 0 24 12.5C24 5.87 18.63.5 12 .5Z"/></svg>
+              GitHub
+            </a>
+          </li>
+          <li>
+            <a href="https://github.com/Parzivalart3mis/ai-project-manager" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              Repository
+            </a>
+          </li>
+          <li>
+            <a href="mailto:ysharma6@hawk.illinoistech.edu">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="m22 7-10 6L2 7"/></svg>
+              Email
+            </a>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="foot-bottom">
+      <div>Built by Yash Vardhan Sharma</div>
+      <div>Deployed on Vercel</div>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // sticky nav border on scroll
+  var nav = document.getElementById('nav');
+  var onScroll = function () {
+    nav.classList.toggle('scrolled', window.scrollY > 8);
+  };
+  onScroll();
+  window.addEventListener('scroll', onScroll, { passive: true });
+
+  // scroll reveal
+  var targets = document.querySelectorAll('.reveal');
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.06 });
+    targets.forEach(function (t) { io.observe(t); });
+  } else {
+    targets.forEach(function (t) { t.classList.add('in'); });
+  }
+</script>
+
+</body>
+</html>

@@ -24,7 +24,7 @@ export default function App() {
       </main>
 
       <footer className="text-center py-6 text-gray-400 border-t border-primary-700">
-        - Prakriti Sharma
+        - Yash Vardhan Sharma
       </footer>
     </div>
   );
