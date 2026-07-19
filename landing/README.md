@@ -13,17 +13,28 @@ python3 -m http.server 4000
 
 ## Deploying to Vercel
 
-The root [`vercel.json`](../vercel.json) points Vercel at this directory, so deploying the repo
-root works with no dashboard configuration:
+The Vercel project must be scoped to **this directory**, not the repo root. At the repo root Vercel
+auto-detects `frontend/` and `backend/` and offers a multi-service deploy (Vite + FastAPI), which is
+not what we want — the app needs a long-running backend and an OpenAI key, and only this static page
+is meant to be hosted.
+
+Importing at [vercel.com/new](https://vercel.com/new):
+
+- **Application Preset** — `Other` (not `Services`)
+- **Root Directory** — `landing`
+- **Environment Variables** — none
+
+`vercel.json` in this directory then pins no framework, no build and no install step, so the folder
+is served as-is.
+
+From the CLI, deploy from inside this directory:
 
 ```bash
 npm i -g vercel
+cd landing
 vercel          # preview deployment
 vercel --prod   # production
 ```
-
-Or import the GitHub repo at [vercel.com/new](https://vercel.com/new) — leave **Framework Preset**
-as *Other* and **Root Directory** as the repo root; `vercel.json` handles the rest.
 
 ## Editing content
 
